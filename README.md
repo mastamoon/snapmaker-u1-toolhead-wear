@@ -13,7 +13,7 @@ Tracks per-toolhead filament usage, dock swaps, and heated hours on the **Snapma
 
     mkdir -p /oem/printer_data/mods
     cd /oem/printer_data/mods
-    git clone [https://github.com/YOUR_USERNAME/snapmaker-u1-toolhead-wear.git](https://github.com/YOUR_USERNAME/snapmaker-u1-toolhead-wear.git)
+    git clone [https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git](https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git)
     sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/install.sh
 
 Then open `http://<printer-ip>/toolhead-wear/` in your browser.
@@ -25,7 +25,7 @@ Add this to `/oem/printer_data/config/moonraker.conf` to update directly from Ma
     [update_manager toolhead_wear]
     type: git_repo
     path: /oem/printer_data/mods/snapmaker-u1-toolhead-wear
-    origin: [https://github.com/YOUR_USERNAME/snapmaker-u1-toolhead-wear.git](https://github.com/YOUR_USERNAME/snapmaker-u1-toolhead-wear.git)
+    origin: [https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git](https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git)
     primary_branch: main
     install_script: install.sh
     managed_services: toolhead-wear
