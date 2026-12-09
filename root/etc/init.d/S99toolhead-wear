@@ -1,0 +1,48 @@
+#!/bin/sh
+DAEMON="/usr/local/sbin/toolhead-wear-tracker.py"
+PIDFILE="/var/run/toolhead-wear-tracker.pid"
+ENABLED_FLAG="/oem/printer_data/config/extended/toolhead_wear_balance.enabled"
+SIDEBAR_FLAG="/oem/printer_data/config/extended/toolhead_wear_sidebar.enabled"
+SIDEBAR_SRC="/usr/local/toolhead-wear/nginx-sidebar.conf"
+SIDEBAR_DST="/etc/nginx/fluidd.d/toolhead-wear-sidebar.conf"
+
+sync_sidebar() {
+  if [ -f "$ENABLED_FLAG" ] && [ -f "$SIDEBAR_FLAG" ] && [ -f "$SIDEBAR_SRC" ]; then
+    cp "$SIDEBAR_SRC" "$SIDEBAR_DST"
+  else
+    rm -f "$SIDEBAR_DST"
+  fi
+}
+
+case "$1" in
+  start)
+    if [ ! -f "$ENABLED_FLAG" ]; then
+      rm -f "$SIDEBAR_DST"
+      exit 0
+    fi
+    sync_sidebar
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+      exit 0
+    fi
+    nohup /usr/bin/python3 "$DAEMON" >/var/log/toolhead-wear.log 2>&1 &
+    echo $! > "$PIDFILE"
+    ;;
+  stop)
+    if [ -f "$PIDFILE" ]; then
+      kill "$(cat "$PIDFILE")" 2>/dev/null || true
+      rm -f "$PIDFILE"
+    fi
+    for pid in $(pgrep -f "/usr/bin/python3 /usr/local/sbin/toolhead-wear-tracker.py" 2>/dev/null); do
+      kill "$pid" 2>/dev/null || true
+    done
+    ;;
+  restart)
+    "$0" stop
+    sleep 1
+    "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    exit 1
+    ;;
+esac

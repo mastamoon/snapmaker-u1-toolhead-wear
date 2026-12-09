@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, os, re, signal, subprocess, sys, threading, time, urllib.request
+
+MOONRAKER = "http://127.0.0.1:7125"
+PDIR = "/oem/printer_data/config/persistent"
+PRINTER_CFG = "/oem/printer_data/config/printer.cfg"
+FLAG_FILE = "/oem/printer_data/config/extended/toolhead_wear_balance.enabled"
+SIDEBAR_FILE = "/oem/printer_data/config/extended/toolhead_wear_sidebar.enabled"
+SIDEBAR_CONF_SRC = "/usr/local/toolhead-wear/nginx-sidebar.conf"
+SIDEBAR_CONF_DST = "/etc/nginx/fluidd.d/toolhead-wear-sidebar.conf"
+
+MAINSAIL_INDEX = "/home/lava/mainsail/index.html"
+SIDEBAR_SCRIPT_TAG = "<script defer src=\"/toolhead-wear-sidebar.js\"></script>"
+
+BY_ID_DIR = "/dev/serial/by-id"
+DEFAULT_SLOT_PATHS = {
+    "extruder": "/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.3:1.0",
+    "extruder1": "/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4:1.0",
+    "extruder2": "/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.2:1.0",
+    "extruder3": "/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.1:1.0",
+}
+MCU_TO_TOOL = {"e0": "extruder", "e1": "extruder1", "e2": "extruder2", "e3": "extruder3"}
+VALID_MODES = ("filament", "swaps", "hybrid")
+
+def _sync_mainsail_index(enabled):
+    if not os.path.exists(MAINSAIL_INDEX):
+        return
+    with open(MAINSAIL_INDEX, "r", encoding="utf-8", errors="ignore") as f:
+        html = f.read()
+    html = html.replace(SIDEBAR_SCRIPT_TAG + "\n", "").replace(SIDEBAR_SCRIPT_TAG, "")
+    if enabled and "</body>" in html:
+        html = html.replace("</body>", SIDEBAR_SCRIPT_TAG + "\n</body>", 1)
+    with open(MAINSAIL_INDEX, "w", encoding="utf-8") as f:
+        f.write(html)
+
+def _reload_nginx():
+    subprocess.run(["nginx", "-t"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["/etc/init.d/S50nginx", "reload"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def sync_sidebar_conf(enabled):
+    os.makedirs(os.path.dirname(SIDEBAR_FILE), exist_ok=True)
+    try:
+        os.chmod(os.path.dirname(SIDEBAR_FILE), 0o755)
+    except OSError:
+        pass
+    if enabled:
+        open(SIDEBAR_FILE, "a").close()
+        try:
+            os.chmod(SIDEBAR_FILE, 0o644)
+        except OSError:
+            pass
+        if os.path.exists(SIDEBAR_CONF_SRC):
+            os.makedirs(os.path.dirname(SIDEBAR_CONF_DST), exist_ok=True)
+            with open(SIDEBAR_CONF_SRC, "rb") as rf, open(SIDEBAR_CONF_DST, "wb") as wf:
+                wf.write(rf.read())
+            try:
+                os.chmod(SIDEBAR_CONF_DST, 0o644)
+            except OSError:
+                pass
+        _sync_mainsail_index(True)
+    else:
+        if os.path.exists(SIDEBAR_FILE):
+            os.remove(SIDEBAR_FILE)
+        if os.path.exists(SIDEBAR_CONF_DST):
+            os.remove(SIDEBAR_CONF_DST)
+        _sync_mainsail_index(False)
+    threading.Timer(0.2, _reload_nginx).start()
+
+WEAR_FILE = os.path.join(PDIR, "toolhead_wear.json")
+SW_FILE = os.path.join(PDIR, "extruder_switch_recorder.json")
+TOOLS = ["extruder", "extruder1", "extruder2", "extruder3"]
+LOCK = threading.Lock()
+STATE = {
+    "version": 3,
+    "score_mode": "filament",
+    "seeded_from_history": False,
+    "updated_at": None,
+    "tools": {},
+    "hardware": {},
+    "slot_hardware": {},
+    "sw_baseline": {},
+}
+STOP_EVENT = threading.Event()
+
+def on_sig(_s, _f):
+    STOP_EVENT.set()
+
+def get_json(url):
+    with urllib.request.urlopen(url, timeout=3.0) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+def save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
+    os.replace(tmp, path)
+
+def blank_tool():
+    return {"filament_mm": 0.0, "filament_g": 0.0, "active_print_seconds": 0.0, "heated_seconds": 0.0, "switch_count": 0, "error_count": 0}
+
+def wear_score(d, mode="filament"):
+    f_pts = float(d.get("filament_mm") or 0) / 100000.0
+    s_pts = float(d.get("switch_count") or 0) / 100.0
+    if mode == "swaps":
+        return round(s_pts, 3)
+    if mode == "hybrid":
+        return round(0.5 * f_pts + 0.5 * s_pts, 3)
+    return round(f_pts, 3)
+
+def _get_slot_serial_paths():
+    paths = dict(DEFAULT_SLOT_PATHS)
+    if not os.path.exists(PRINTER_CFG):
+        return paths
+    cur_tool = None
+    try:
+        with open(PRINTER_CFG, "r", encoding="utf-8", errors="ignore") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    sec = line[1:-1].strip()
+                    parts = sec.split()
+                    cur_tool = MCU_TO_TOOL.get(parts[1]) if len(parts) == 2 and parts[0] == "mcu" else None
+                elif cur_tool and line.startswith("serial:"):
+                    paths[cur_tool] = line.split(":", 1)[1].strip()
+    except Exception:
+        pass
+    return paths
+
+def _extract_hw_id(by_id_name):
+    m = re.search(r"_([0-9A-Fa-f]{12,})-if\d+$", by_id_name)
+    return m.group(1).upper() if m else by_id_name
+
+def detect_hardware_map():
+    tty_to_hwid = {}
+    if os.path.isdir(BY_ID_DIR):
+        try:
+            for name in os.listdir(BY_ID_DIR):
+                full = os.path.join(BY_ID_DIR, name)
+                if os.path.exists(full):
+                    tty_to_hwid[os.path.realpath(full)] = _extract_hw_id(name)
+        except Exception:
+            pass
+    slot_paths = _get_slot_serial_paths()
+    result = {}
+    for t in TOOLS:
+        p = slot_paths.get(t)
+        if p and os.path.exists(p):
+            hw = tty_to_hwid.get(os.path.realpath(p))
+            if hw:
+                result[t] = hw
+    return result
+
+def bind_hardware(st, hw_map):
+    changed = False
+    st.setdefault("hardware", {})
+    st.setdefault("slot_hardware", {})
+    for t in TOOLS:
+        hw = hw_map.get(t)
+        if not hw:
+            continue
+        prev_hw = st["slot_hardware"].get(t)
+        if hw not in st["hardware"]:
+            if prev_hw is None and any(st["tools"][t].get(k, 0) for k in ("filament_mm", "active_print_seconds", "heated_seconds", "switch_count")):
+                rec = blank_tool()
+                rec.update(st["tools"][t])
+            else:
+                rec = blank_tool()
+            rec["last_slot"] = t
+            st["hardware"][hw] = rec
+            changed = True
+        else:
+            if st["hardware"][hw].get("last_slot") != t:
+                st["hardware"][hw]["last_slot"] = t
+                changed = True
+        if prev_hw != hw:
+            st["slot_hardware"][t] = hw
+            changed = True
+        st["tools"][t] = st["hardware"][hw]
+    return changed
+
+def seed_history(st):
+    try:
+        jobs = (get_json(f"{MOONRAKER}/server/history/list?limit=2000").get("result") or {}).get("jobs") or []
+    except Exception:
+        return False
+    mm, gr = [0.0]*4, [0.0]*4
+    for j in jobs:
+        if j.get("status") != "completed": continue
+        m = j.get("metadata") or {}
+        umm, ugr = m.get("filament_used_mm") or [], m.get("filament_weights") or m.get("filament_weight") or []
+        for i in range(min(4, len(umm))):
+            mm[i] += max(0.0, float(umm[i] or 0.0))
+            if i < len(ugr): gr[i] += max(0.0, float(ugr[i] or 0.0))
+    for i, t in enumerate(TOOLS):
+        st["tools"][t]["filament_mm"], st["tools"][t]["filament_g"] = round(mm[i], 3), round(gr[i], 3)
+    st["seeded_from_history"] = True
+    return True
+
+def _read_raw_sw():
+    if not os.path.exists(SW_FILE):
+        return None
+    try:
+        sw = json.load(open(SW_FILE, "r", encoding="utf-8"))
+        out = {}
+        for t in TOOLS:
+            if isinstance(sw.get(t), dict):
+                out[t] = {
+                    "switch_count": int(sw[t].get("switch_count") or 0),
+                    "error_count": int(sw[t].get("error_count") or 0),
+                }
+        return out
+    except Exception:
+        return None
+
+def rebaseline_sw(st):
+    raw = _read_raw_sw()
+    if raw is None:
+        return
+    st["sw_baseline"] = raw
+
+def sync_sw(st):
+    raw = _read_raw_sw()
+    if raw is None:
+        return False
+    st.setdefault("sw_baseline", {})
+    changed = False
+    for t in TOOLS:
+        if t not in raw:
+            continue
+        r_sw = raw[t]["switch_count"]
+        r_err = raw[t]["error_count"]
+        if t not in st["sw_baseline"]:
+            if int(st["tools"][t].get("switch_count") or 0) == 0 and r_sw > 0:
+                st["tools"][t]["switch_count"] = r_sw
+                st["tools"][t]["error_count"] = r_err
+            st["sw_baseline"][t] = {"switch_count": r_sw, "error_count": r_err}
+            changed = True
+            continue
+        prev_sw = int(st["sw_baseline"][t].get("switch_count") or 0)
+        prev_err = int(st["sw_baseline"][t].get("error_count") or 0)
+        d_sw = (r_sw - prev_sw) if r_sw >= prev_sw else r_sw
+        d_err = (r_err - prev_err) if r_err >= prev_err else r_err
+        if d_sw > 0 or d_err > 0:
+            st["tools"][t]["switch_count"] = int(st["tools"][t].get("switch_count") or 0) + d_sw
+            st["tools"][t]["error_count"] = int(st["tools"][t].get("error_count") or 0) + d_err
+            changed = True
+        if r_sw != prev_sw or r_err != prev_err:
+            st["sw_baseline"][t] = {"switch_count": r_sw, "error_count": r_err}
+            changed = True
+    return changed
+
+def load_state():
+    st = {
+        "version": 3,
+        "score_mode": "filament",
+        "seeded_from_history": False,
+        "updated_at": None,
+        "tools": {t: blank_tool() for t in TOOLS},
+        "hardware": {},
+        "slot_hardware": {},
+        "sw_baseline": {},
+    }
+    if os.path.exists(WEAR_FILE):
+        try:
+            d = json.load(open(WEAR_FILE, "r", encoding="utf-8"))
+            if d.get("score_mode") in VALID_MODES:
+                st["score_mode"] = d["score_mode"]
+            st["seeded_from_history"] = bool(d.get("seeded_from_history"))
+            for t in TOOLS:
+                if isinstance((d.get("tools") or {}).get(t), dict):
+                    st["tools"][t].update(d["tools"][t])
+            if isinstance(d.get("hardware"), dict):
+                for hw, rec in d["hardware"].items():
+                    if isinstance(rec, dict):
+                        base = blank_tool()
+                        base.update(rec)
+                        st["hardware"][hw] = base
+            if isinstance(d.get("slot_hardware"), dict):
+                st["slot_hardware"].update(d["slot_hardware"])
+            if isinstance(d.get("sw_baseline"), dict):
+                st["sw_baseline"].update(d["sw_baseline"])
+        except Exception:
+            pass
+    if not st["seeded_from_history"]:
+        for _ in range(15):
+            if STOP_EVENT.is_set() or (seed_history(st) and not save_json(WEAR_FILE, st)): break
+            STOP_EVENT.wait(2.0)
+    hw_changed = bind_hardware(st, detect_hardware_map())
+    sw_changed = sync_sw(st)
+    if hw_changed or sw_changed:
+        try:
+            save_json(WEAR_FILE, st)
+        except Exception:
+            pass
+    return st
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_a): pass
+    def _send(self, code, obj, extra_headers=None):
+        b = json.dumps(obj, indent=2, sort_keys=True).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        if self.path.startswith("/api/sidebar"):
+            return self._send(200, {"sidebar": os.path.exists(SIDEBAR_FILE) and os.path.exists(SIDEBAR_CONF_DST)})
+        if self.path.startswith("/api/backup"):
+            with LOCK:
+                snap = json.loads(json.dumps(STATE))
+            snap["backup_format"] = "snapmaker-u1-toolhead-wear-v1"
+            snap["exported_at"] = int(time.time())
+            return self._send(200, snap, {"Content-Disposition": 'attachment; filename="toolhead-wear-backup.json"'})
+        if not self.path.startswith("/api/status"): return self._send(404, {"error": "not found"})
+        with LOCK:
+            out = json.loads(json.dumps(STATE))
+        mode = out.get("score_mode") if out.get("score_mode") in VALID_MODES else "filament"
+        out["score_mode"] = mode
+        for t in TOOLS:
+            out["tools"][t]["score"] = wear_score(out["tools"][t], mode)
+            out["tools"][t]["hardware_id"] = out.get("slot_hardware", {}).get(t)
+        out["enabled"] = os.path.exists(FLAG_FILE)
+        self._send(200, out)
+    def do_POST(self):
+        ln = int(self.headers.get("Content-Length") or 0)
+        if ln > 1048576:
+            return self._send(413, {"error": "payload too large"})
+        try:
+            body = json.loads(self.rfile.read(ln) or b"{}")
+        except Exception:
+            return self._send(400, {"error": "invalid json"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "invalid payload"})
+        if self.path.startswith("/api/mode"):
+            mode = str(body.get("mode") or "").strip().lower()
+            if mode not in VALID_MODES:
+                return self._send(400, {"error": "invalid mode"})
+            with LOCK:
+                STATE["score_mode"] = mode
+                STATE["updated_at"] = int(time.time())
+                save_json(WEAR_FILE, STATE)
+            return self._send(200, {"score_mode": mode})
+        if self.path.startswith("/api/sidebar"):
+            sb = bool(body.get("enabled"))
+            sync_sidebar_conf(sb)
+            return self._send(200, {"sidebar": os.path.exists(SIDEBAR_FILE) and os.path.exists(SIDEBAR_CONF_DST)})
+        if self.path.startswith("/api/toggle"):
+            en = bool(body.get("enabled"))
+            if en:
+                os.makedirs(os.path.dirname(FLAG_FILE), exist_ok=True)
+                open(FLAG_FILE, "a").close()
+            elif os.path.exists(FLAG_FILE):
+                os.remove(FLAG_FILE)
+                sync_sidebar_conf(False)
+            return self._send(200, {"enabled": os.path.exists(FLAG_FILE)})
+        if self.path.startswith("/api/reset"):
+            idx = int(body.get("tool", -1))
+            if 0 <= idx < 4:
+                t = TOOLS[idx]
+                with LOCK:
+                    fresh = blank_tool()
+                    hw = STATE.get("slot_hardware", {}).get(t)
+                    if hw:
+                        fresh["last_slot"] = t
+                        STATE["hardware"][hw] = fresh
+                    STATE["tools"][t] = fresh
+                    rebaseline_sw(STATE)
+                    STATE["updated_at"] = int(time.time())
+                    save_json(WEAR_FILE, STATE)
+                return self._send(200, {"ok": True})
+        if self.path.startswith("/api/restore"):
+            hw_in = body.get("hardware")
+            tools_in = body.get("tools")
+            if not isinstance(hw_in, dict) and not isinstance(tools_in, dict):
+                return self._send(400, {"error": "invalid backup file"})
+            new_hw = {}
+            if isinstance(hw_in, dict):
+                for hw, rec in hw_in.items():
+                    if isinstance(rec, dict) and re.match(r"^[A-Za-z0-9_-]{4,64}$", str(hw)):
+                        base = blank_tool()
+                        for k in ("filament_mm", "filament_g", "active_print_seconds", "heated_seconds"):
+                            if k in rec:
+                                base[k] = max(0.0, float(rec[k] or 0.0))
+                        for k in ("switch_count", "error_count"):
+                            if k in rec:
+                                base[k] = max(0, int(rec[k] or 0))
+                        if isinstance(rec.get("last_slot"), str):
+                            base["last_slot"] = rec["last_slot"]
+                        new_hw[str(hw).upper()] = base
+            new_tools = {t: blank_tool() for t in TOOLS}
+            if isinstance(tools_in, dict):
+                for t in TOOLS:
+                    if isinstance(tools_in.get(t), dict):
+                        for k in ("filament_mm", "filament_g", "active_print_seconds", "heated_seconds"):
+                            if k in tools_in[t]:
+                                new_tools[t][k] = max(0.0, float(tools_in[t][k] or 0.0))
+                        for k in ("switch_count", "error_count"):
+                            if k in tools_in[t]:
+                                new_tools[t][k] = max(0, int(tools_in[t][k] or 0))
+            hw_map = detect_hardware_map()
+            with LOCK:
+                if body.get("score_mode") in VALID_MODES:
+                    STATE["score_mode"] = body["score_mode"]
+                STATE["seeded_from_history"] = True
+                STATE["hardware"] = new_hw
+                STATE["tools"] = new_tools
+                STATE["slot_hardware"] = {}
+                bind_hardware(STATE, hw_map)
+                rebaseline_sw(STATE)
+                STATE["updated_at"] = int(time.time())
+                save_json(WEAR_FILE, STATE)
+            return self._send(200, {"ok": True, "restored_hardware_count": len(new_hw)})
+        self._send(400, {"error": "bad request"})
+
+def main():
+    global STATE
+    signal.signal(signal.SIGTERM, on_sig)
+    signal.signal(signal.SIGINT, on_sig)
+    with LOCK:
+        STATE = load_state()
+    ThreadingHTTPServer.allow_reuse_address = True
+    srv = ThreadingHTTPServer(("127.0.0.1", 9095), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    last_e, t0, tsave, thw, dirty = {}, time.monotonic(), time.monotonic(), time.monotonic(), True
+    while not STOP_EVENT.is_set():
+        now = time.monotonic()
+        dt, t0 = max(0.0, min(now - t0, 10.0)), now
+        if (now - thw) >= 10.0:
+            thw = now
+            hw_map = detect_hardware_map()
+            with LOCK:
+                if bind_hardware(STATE, hw_map):
+                    dirty = True
+        try:
+            s = (get_json(f"{MOONRAKER}/printer/objects/query?print_stats&toolhead&{'&'.join(TOOLS)}").get("result") or {}).get("status") or {}
+            printing = (s.get("print_stats") or {}).get("state") == "printing"
+            act = (s.get("toolhead") or {}).get("extruder") or ""
+            with LOCK:
+                for t in TOOLS:
+                    es, e = s.get(t) or {}, STATE["tools"][t]
+                    if float(es.get("temperature") or 0.0) >= 150.0:
+                        e["heated_seconds"] = round(e["heated_seconds"] + dt, 2); dirty = True
+                    if printing and t == act:
+                        e["active_print_seconds"] = round(e["active_print_seconds"] + dt, 2); dirty = True
+                    if es.get("position") is not None:
+                        pos, prev = float(es["position"]), last_e.get(t)
+                        last_e[t] = pos
+                        if printing and prev is not None and 0.0 < (pos - prev) < 500.0:
+                            dmm = pos - prev
+                            e["filament_mm"] = round(e["filament_mm"] + dmm, 3)
+                            e["filament_g"] = round(e["filament_g"] + dmm * 0.00298, 3); dirty = True
+                if sync_sw(STATE):
+                    dirty = True
+        except Exception: pass
+        if dirty and (now - tsave) >= 30.0:
+            with LOCK:
+                STATE["updated_at"] = int(time.time())
+                try: save_json(WEAR_FILE, STATE); tsave, dirty = now, False
+                except Exception: pass
+        STOP_EVENT.wait(2.0)
+    srv.shutdown()
+    with LOCK:
+        STATE["updated_at"] = int(time.time())
+        sync_sw(STATE)
+        try: save_json(WEAR_FILE, STATE)
+        except Exception: pass
+
+if __name__ == "__main__":
+    main()
