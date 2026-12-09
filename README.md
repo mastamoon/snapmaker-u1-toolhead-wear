@@ -2,6 +2,8 @@
 
 Tracks per-toolhead filament usage and dock swaps on the **Snapmaker U1**, bound directly to each physical toolhead's STM32 microcontroller hardware ID so stats follow the toolhead even if you move it between bays (`T0`–`T3`).
 
+![Toolhead Wear Tracker UI](docs/screenshot.png)
+
 ## Features
 - **Hardware-ID Bound Tracking:** Ties filament usage and dock swaps to each toolhead's unique STM32 serial ID.
 - **Flexible Wear Scoring:** Switch between **Filament** (`1 pt / 100 m`), **Dock Swaps** (`1 pt / 100 swaps`), or **Hybrid** (`50/50`) scoring modes.
