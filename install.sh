@@ -36,23 +36,31 @@ if [ -d /usr/local/share/firmware-config/functions ]; then
         touch /oem/printer_data/config/extended/toolhead_wear_balance.enabled
         chmod 644 /oem/printer_data/config/extended/toolhead_wear_balance.enabled
     fi
+    if [ -x /etc/init.d/S99firmware-config ]; then
+        /etc/init.d/S99firmware-config restart || true
+    fi
 else
-    echo "Stock firmware environment detected; enabling service and sidebar link..."
+    echo "Stock firmware environment detected; enabling service and Mainsail/Fluidd dashboard card..."
     touch /oem/printer_data/config/extended/toolhead_wear_balance.enabled
     touch /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled
     chmod 644 /oem/printer_data/config/extended/toolhead_wear_balance.enabled \
               /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled
     cp /usr/local/toolhead-wear/nginx-sidebar.conf /etc/nginx/fluidd.d/toolhead-wear-sidebar.conf
     chmod 644 /etc/nginx/fluidd.d/toolhead-wear-sidebar.conf
-    if [ -f /home/lava/mainsail/index.html ] && ! grep -q "toolhead-wear-sidebar.js" /home/lava/mainsail/index.html; then
-        python3 -c '
-p="/home/lava/mainsail/index.html"
+fi
+
+if [ -f /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled ]; then
+    python3 -c '
 tag="<script defer src=\"/toolhead-wear-sidebar.js\"></script>"
-s=open(p,"r",encoding="utf-8",errors="ignore").read()
-if "</body>" in s:
-    open(p,"w",encoding="utf-8").write(s.replace("</body>",tag+"\n</body>",1))
+for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):
+    try:
+        s=open(p,"r",encoding="utf-8",errors="ignore").read()
+        s=s.replace(tag+"\n","").replace(tag,"")
+        if "</body>" in s:
+            open(p,"w",encoding="utf-8").write(s.replace("</body>",tag+"\n</body>",1))
+    except FileNotFoundError:
+        pass
 '
-    fi
 fi
 
 nginx -t && /etc/init.d/S50nginx reload || true
