@@ -43,13 +43,15 @@ else
     echo "Stock firmware environment detected; enabling service and Mainsail/Fluidd dashboard card..."
     touch /oem/printer_data/config/extended/toolhead_wear_balance.enabled
     touch /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled
+    touch /oem/printer_data/config/extended/toolhead_wear_card.enabled
     chmod 644 /oem/printer_data/config/extended/toolhead_wear_balance.enabled \
-              /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled
+              /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled \
+              /oem/printer_data/config/extended/toolhead_wear_card.enabled
     cp /usr/local/toolhead-wear/nginx-sidebar.conf /etc/nginx/fluidd.d/toolhead-wear-sidebar.conf
     chmod 644 /etc/nginx/fluidd.d/toolhead-wear-sidebar.conf
 fi
 
-if [ -f /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled ]; then
+if [ -f /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled ] || [ -f /oem/printer_data/config/extended/toolhead_wear_card.enabled ]; then
     python3 -c '
 tag="<script defer src=\"/toolhead-wear-sidebar.js\"></script>"
 for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):

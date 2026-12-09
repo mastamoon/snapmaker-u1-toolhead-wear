@@ -25,7 +25,8 @@ rm -f /etc/init.d/S99toolhead-wear \
       /usr/local/share/firmware-config/functions/12_links_toolhead_wear.yaml \
       /usr/local/share/firmware-config/functions/22_settings_toolhead_wear.yaml \
       /oem/printer_data/config/extended/toolhead_wear_balance.enabled \
-      /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled
+      /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled \
+      /oem/printer_data/config/extended/toolhead_wear_card.enabled
 
 rm -rf /usr/local/toolhead-wear
 
