@@ -13,27 +13,35 @@ Tracks per-toolhead filament usage and dock swaps on the **Snapmaker U1**, bound
 
 ## Installation (via SSH)
 
-    mkdir -p /oem/printer_data/mods
-    cd /oem/printer_data/mods
-    git clone [https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git](https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git)
-    sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/install.sh
+```sh
+mkdir -p /oem/printer_data/mods
+cd /oem/printer_data/mods
+git clone https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git
+sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/install.sh
+```
 
 Then open `http://<printer-ip>/toolhead-wear/` in your browser.
 
-## Optional: Moonraker Update Manager
+## Moonraker Update Manager
 
-Add this to `/oem/printer_data/config/moonraker.conf` to update directly from Mainsail or Fluidd:
+`install.sh` automatically registers `toolhead_wear` in `/oem/printer_data/config/moonraker.conf` using Moonraker's `zip` updater so you can install future releases directly from **Machine → Update Manager** in Mainsail or Fluidd:
 
-    [update_manager toolhead_wear]
-    type: git_repo
-    path: /oem/printer_data/mods/snapmaker-u1-toolhead-wear
-    origin: [https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git](https://github.com/mastamoon/snapmaker-u1-toolhead-wear.git)
-    primary_branch: main
-    install_script: install.sh
-    managed_services: toolhead-wear
+```ini
+[update_manager]
+enable_system_updates: False
+
+[update_manager toolhead_wear]
+type: zip
+channel: stable
+repo: mastamoon/snapmaker-u1-toolhead-wear
+path: /usr/local/toolhead-wear
+is_system_service: False
+```
 
 ## Uninstall
 
-    sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/uninstall.sh
+```sh
+sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/uninstall.sh
+```
 
 *(Your saved history in `/oem/printer_data/config/persistent/toolhead_wear.json` is preserved automatically.)*
