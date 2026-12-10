@@ -437,17 +437,17 @@
   }
 
   function getDashboardColumns() {
-    const main = document.querySelector('.v-main');
+    const main = document.querySelector(".v-main");
     if (!main) return [];
-    const rows = Array.from(main.querySelectorAll('.row'));
+    const rows = Array.from(main.querySelectorAll(".row"));
     for (const row of rows) {
-      const cols = Array.from(row.children).filter(
-        el => el.className && /\bcol-/.test(el.className) && el.querySelector('.v-card')
-      );
+      const cols = Array.from(row.children).filter(el => el.className && /col-/.test(el.className) && el.querySelector(".v-card"));
       if (cols.length >= 2) return cols;
     }
-    const singleCol = main.querySelector('.row > [class*="col-"]');
-    return singleCol && singleCol.querySelector('.v-card') ? [singleCol] : [];
+    const allCols = Array.from(main.querySelectorAll(".row > [class*=\"col-\"]")).filter(el => el.getClientRects().length > 0 && el.querySelector(".v-card"));
+    if (!allCols.length) return [];
+    allCols.sort((a, b) => b.querySelectorAll(":scope > .v-card").length - a.querySelectorAll(":scope > .v-card").length);
+    return [allCols[0]];
   }
 
   function getCardTitle(cardEl) {
