@@ -439,15 +439,14 @@
   function getDashboardColumns() {
     const main = document.querySelector(".v-main");
     if (!main) return [];
-    const rows = Array.from(main.querySelectorAll(".row"));
-    for (const row of rows) {
-      const cols = Array.from(row.children).filter(el => el.className && /col-/.test(el.className) && el.querySelector(".v-card"));
-      if (cols.length >= 2) return cols;
-    }
-    const allCols = Array.from(main.querySelectorAll(".row > [class*=\"col-\"]")).filter(el => el.getClientRects().length > 0 && el.querySelector(".v-card"));
-    if (!allCols.length) return [];
-    allCols.sort((a, b) => b.querySelectorAll(":scope > .v-card").length - a.querySelectorAll(":scope > .v-card").length);
-    return [allCols[0]];
+    const cards = Array.from(main.querySelectorAll(".v-card")).filter(c => c.id !== CARD_ID && !c.closest(".v-dialog") && !c.parentElement.closest(".v-card") && c.getClientRects().length > 0);
+    if (!cards.length) return [];
+    const byParent = new Map();
+    for (const c of cards) { const par = c.parentElement; if (par) { if (!byParent.has(par)) byParent.set(par, []); byParent.get(par).push(c); } }
+    const cols = Array.from(byParent.entries()).sort((a, b) => a[0].getBoundingClientRect().left - b[0].getBoundingClientRect().left).map(([par]) => par);
+    if (cols.length >= 2) return cols;
+    const largest = Array.from(byParent.entries()).sort((a, b) => b[1].length - a[1].length)[0];
+    return largest ? [largest[0]] : [];
   }
 
   function getCardTitle(cardEl) {
@@ -488,7 +487,7 @@
 
     let refEl = null;
     if (pos.mode === 'top') {
-      refEl = nativeCards[0] || null;
+      refEl = (cols.length === 1 && pos.target && nativeCards.find(c => getCardTitle(c) === pos.target)) || nativeCards[0] || null;
     } else if (pos.mode === 'before' && pos.target) {
       refEl = nativeCards.find(c => getCardTitle(c) === pos.target) || null;
     } else if (pos.mode === 'after' && pos.target) {
