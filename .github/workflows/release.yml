@@ -1,0 +1,27 @@
+name: Build Moonraker Release Zip
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package Moonraker zip
+        run: |
+          chmod +x root/usr/local/toolhead-wear/toolhead-wear-tracker.py
+          (cd root/usr/local/toolhead-wear && zip -r ../../../../toolhead-wear.zip .)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: toolhead-wear.zip
+          generate_release_notes: true

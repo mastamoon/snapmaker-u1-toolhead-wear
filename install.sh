@@ -8,19 +8,19 @@ echo "Installing Snapmaker U1 Toolhead Wear Tracker..."
 
 mkdir -p /etc/init.d \
          /etc/nginx/fluidd.d \
-         /usr/local/sbin \
+         /usr/local/toolhead-wear \
          /usr/local/toolhead-wear/html \
          /oem/printer_data/config/extended \
          /oem/printer_data/config/persistent
 
 cp "$ROOT_SRC/etc/init.d/S99toolhead-wear" /etc/init.d/S99toolhead-wear
 cp "$ROOT_SRC/etc/nginx/fluidd.d/toolhead-wear.conf" /etc/nginx/fluidd.d/toolhead-wear.conf
-cp "$ROOT_SRC/usr/local/sbin/toolhead-wear-tracker.py" /usr/local/sbin/toolhead-wear-tracker.py
+cp "$ROOT_SRC/usr/local/toolhead-wear/toolhead-wear-tracker.py" /usr/local/toolhead-wear/toolhead-wear-tracker.py
 cp "$ROOT_SRC/usr/local/toolhead-wear/html/index.html" /usr/local/toolhead-wear/html/index.html
 cp "$ROOT_SRC/usr/local/toolhead-wear/nginx-sidebar.conf" /usr/local/toolhead-wear/nginx-sidebar.conf
 cp "$ROOT_SRC/usr/local/toolhead-wear/toolhead-wear-sidebar.js" /usr/local/toolhead-wear/toolhead-wear-sidebar.js
 
-chmod 755 /etc/init.d/S99toolhead-wear /usr/local/sbin/toolhead-wear-tracker.py
+chmod 755 /etc/init.d/S99toolhead-wear /usr/local/toolhead-wear/toolhead-wear-tracker.py
 chmod 644 /etc/nginx/fluidd.d/toolhead-wear.conf \
           /usr/local/toolhead-wear/html/index.html \
           /usr/local/toolhead-wear/nginx-sidebar.conf \
