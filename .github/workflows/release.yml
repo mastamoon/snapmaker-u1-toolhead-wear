@@ -18,6 +18,13 @@ jobs:
       - name: Package Moonraker zip
         run: |
           chmod +x root/usr/local/toolhead-wear/toolhead-wear-tracker.py
+          cat << EOF > root/usr/local/toolhead-wear/release_info.json
+          {
+            "project_name": "snapmaker-u1-toolhead-wear",
+            "project_owner": "mastamoon",
+            "version": "${{ github.ref_name }}"
+          }
+          EOF
           (cd root/usr/local/toolhead-wear && zip -r ../../../../toolhead-wear.zip .)
 
       - name: Create GitHub Release
