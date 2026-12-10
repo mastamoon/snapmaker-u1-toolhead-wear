@@ -20,11 +20,27 @@ cp "$ROOT_SRC/usr/local/toolhead-wear/html/index.html" /usr/local/toolhead-wear/
 cp "$ROOT_SRC/usr/local/toolhead-wear/nginx-sidebar.conf" /usr/local/toolhead-wear/nginx-sidebar.conf
 cp "$ROOT_SRC/usr/local/toolhead-wear/toolhead-wear-sidebar.js" /usr/local/toolhead-wear/toolhead-wear-sidebar.js
 
-chmod 755 /etc/init.d/S99toolhead-wear /usr/local/toolhead-wear/toolhead-wear-tracker.py
+if [ ! -f /usr/local/toolhead-wear/release_info.json ]; then
+    cat << 'RINFO' > /usr/local/toolhead-wear/release_info.json
+{
+  "project_name": "snapmaker-u1-toolhead-wear",
+  "project_owner": "mastamoon",
+  "version": "v1.0.0"
+}
+RINFO
+fi
+
+chmod 755 /usr/local/toolhead-wear /usr/local/toolhead-wear/html \
+          /etc/init.d/S99toolhead-wear /usr/local/toolhead-wear/toolhead-wear-tracker.py
 chmod 644 /etc/nginx/fluidd.d/toolhead-wear.conf \
           /usr/local/toolhead-wear/html/index.html \
           /usr/local/toolhead-wear/nginx-sidebar.conf \
-          /usr/local/toolhead-wear/toolhead-wear-sidebar.js
+          /usr/local/toolhead-wear/toolhead-wear-sidebar.js \
+          /usr/local/toolhead-wear/release_info.json
+
+if id lava >/dev/null 2>&1; then
+    chown -R lava:lava /usr/local/toolhead-wear
+fi
 
 if [ -d /usr/local/share/firmware-config/functions ]; then
     echo "Detected Extended Firmware Config UI; installing settings cards..."
@@ -63,6 +79,24 @@ for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):
     except FileNotFoundError:
         pass
 '
+fi
+
+if [ -f /oem/printer_data/config/moonraker.conf ]; then
+    grep -q '^\[update_manager\]' /oem/printer_data/config/moonraker.conf || cat << 'MRBASE' >> /oem/printer_data/config/moonraker.conf
+
+[update_manager]
+enable_system_updates: False
+MRBASE
+    grep -q '^\[update_manager toolhead_wear\]' /oem/printer_data/config/moonraker.conf || cat << 'MRMOD' >> /oem/printer_data/config/moonraker.conf
+
+[update_manager toolhead_wear]
+type: zip
+channel: stable
+repo: mastamoon/snapmaker-u1-toolhead-wear
+path: /usr/local/toolhead-wear
+is_system_service: False
+MRMOD
+    for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
 fi
 
 nginx -t && /etc/init.d/S50nginx reload || true

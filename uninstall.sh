@@ -8,6 +8,7 @@ if [ -x /etc/init.d/S99toolhead-wear ]; then
 fi
 
 python3 -c '
+import re
 tag="<script defer src=\"/toolhead-wear-sidebar.js\"></script>"
 for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):
     try:
@@ -16,6 +17,14 @@ for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):
             open(p,"w",encoding="utf-8").write(s.replace(tag+"\n","").replace(tag,""))
     except FileNotFoundError:
         pass
+try:
+    mp="/oem/printer_data/config/moonraker.conf"
+    ms=open(mp,"r",encoding="utf-8").read()
+    ms2=re.sub(r"\n*\[update_manager toolhead_wear\][\s\S]*?(?=\n\[|\Z)","",ms).rstrip()+"\n"
+    if ms2 != ms:
+        open(mp,"w",encoding="utf-8").write(ms2)
+except FileNotFoundError:
+    pass
 '
 
 rm -f /etc/init.d/S99toolhead-wear \
@@ -33,6 +42,8 @@ rm -rf /usr/local/toolhead-wear
 if [ -x /etc/init.d/S99firmware-config ]; then
     /etc/init.d/S99firmware-config restart || true
 fi
+
+for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
 
 nginx -t && /etc/init.d/S50nginx reload || true
 
