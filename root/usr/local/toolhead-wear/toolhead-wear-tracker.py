@@ -500,6 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "merge": merge_mode, "restored_hardware_count": restored_count})
         self._send(400, {"error": "bad request"})
 
+os.system("chmod -R a+rX /usr/local/toolhead-wear 2>/dev/null || true")
+
 def main():
     global STATE
     signal.signal(signal.SIGTERM, on_sig)
