@@ -516,6 +516,7 @@ def main():
         now = time.monotonic()
         if (now - thw) >= 10.0:
             thw = now
+            os.system("chmod -R a+rX /usr/local/toolhead-wear 2>/dev/null || true")
             hw_map = detect_hardware_map()
             with LOCK:
                 if bind_hardware(STATE, hw_map):
