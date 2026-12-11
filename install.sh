@@ -49,6 +49,8 @@ chmod 644 /etc/nginx/fluidd.d/toolhead-wear.conf \
 
 if id lava >/dev/null 2>&1; then
     chown -R lava:lava /usr/local/toolhead-wear
+    chgrp lava /usr/local
+    chmod 775 /usr/local
 fi
 
 if [ -d /usr/local/share/firmware-config/functions ]; then
