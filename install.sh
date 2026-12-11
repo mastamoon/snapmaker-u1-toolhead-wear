@@ -21,13 +21,22 @@ cp "$ROOT_SRC/usr/local/toolhead-wear/nginx-sidebar.conf" /usr/local/toolhead-we
 cp "$ROOT_SRC/usr/local/toolhead-wear/toolhead-wear-sidebar.js" /usr/local/toolhead-wear/toolhead-wear-sidebar.js
 
 if [ ! -f /usr/local/toolhead-wear/release_info.json ]; then
-    cat << 'RINFO' > /usr/local/toolhead-wear/release_info.json
+    VERSION=""
+    if [ -f "$SCRIPT_DIR/release_info.json" ]; then
+        cp "$SCRIPT_DIR/release_info.json" /usr/local/toolhead-wear/release_info.json
+    else
+        if command -v curl >/dev/null 2>&1; then
+            VERSION="$(curl -fsSL "https://api.github.com/repos/mastamoon/snapmaker-u1-toolhead-wear/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+        fi
+        [ -n "$VERSION" ] || VERSION="v1.0.0"
+        cat << RINFO > /usr/local/toolhead-wear/release_info.json
 {
   "project_name": "snapmaker-u1-toolhead-wear",
   "project_owner": "mastamoon",
-  "version": "v1.0.0"
+  "version": "$VERSION"
 }
 RINFO
+    fi
 fi
 
 chmod 755 /usr/local/toolhead-wear /usr/local/toolhead-wear/html \
