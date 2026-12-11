@@ -522,18 +522,20 @@ def main():
                 if bind_hardware(STATE, hw_map):
                     dirty = True
         try:
-            s = (get_json(f"{MOONRAKER}/printer/objects/query?print_stats&{'&'.join(TOOLS)}").get("result") or {}).get("status") or {}
-            printing = (s.get("print_stats") or {}).get("state") == "printing"
+            s = (get_json(f"{MOONRAKER}/printer/objects/query?print_stats&toolhead").get("result") or {}).get("status") or {}
+            ps = s.get("print_stats") or {}
+            printing = ps.get("state") == "printing"
+            active_t = (s.get("toolhead") or {}).get("extruder")
+            raw_used = ps.get("filament_used")
             with LOCK:
-                for t in TOOLS:
-                    es, e = s.get(t) or {}, STATE["tools"][t]
-                    if es.get("position") is not None:
-                        pos, prev = float(es["position"]), last_e.get(t)
-                        last_e[t] = pos
-                        if printing and prev is not None and 0.0 < (pos - prev) < 500.0:
-                            dmm = pos - prev
-                            e["filament_mm"] = round(e["filament_mm"] + dmm, 3)
-                            e["filament_g"] = round(e["filament_g"] + dmm * 0.00298, 3); dirty = True
+                if raw_used is not None:
+                    used, prev = float(raw_used), last_e.get("_used")
+                    last_e["_used"] = used
+                    if printing and active_t in STATE["tools"] and prev is not None and 0.0 < (used - prev) < 500.0:
+                        e = STATE["tools"][active_t]
+                        dmm = used - prev
+                        e["filament_mm"] = round(e["filament_mm"] + dmm, 3)
+                        e["filament_g"] = round(e["filament_g"] + dmm * 0.00298, 3); dirty = True
                 if sync_sw(STATE):
                     dirty = True
         except Exception: pass
