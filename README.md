@@ -56,6 +56,41 @@ The full-page view includes everything from the dashboard card plus management a
 
 ---
 
-## Updates
+---
 
-This mod is managed through **Moonraker Update Manager** (`toolhead_wear`). When a new release is published, you can update directly from **Machine → Update Manager** in Mainsail or Fluidd.
+## Manual Installation (via SSH)
+
+```sh
+mkdir -p /oem/printer_data/mods
+cd /oem/printer_data/mods
+rm -rf snapmaker-u1-toolhead-wear && mkdir -p snapmaker-u1-toolhead-wear && \
+curl -fsSL https://github.com/mastamoon/snapmaker-u1-toolhead-wear/archive/refs/heads/main.tar.gz | \
+tar -xz --strip-components=1 -C snapmaker-u1-toolhead-wear
+sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/install.sh
+```
+
+Then open `http://<printer-ip>/toolhead-wear/` in your browser (or use the **Toolhead Wear** link in the Mainsail/Fluidd sidebar).
+
+## Moonraker Update Manager
+
+`install.sh` automatically registers `toolhead_wear` in `/oem/printer_data/config/moonraker.conf` using Moonraker's `zip` updater so you can install future releases directly from **Machine → Update Manager** in Mainsail or Fluidd:
+
+```ini
+[update_manager]
+enable_system_updates: False
+
+[update_manager toolhead_wear]
+type: zip
+channel: stable
+repo: mastamoon/snapmaker-u1-toolhead-wear
+path: /usr/local/toolhead-wear
+is_system_service: False
+```
+
+## Uninstall
+
+```sh
+sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/uninstall.sh
+```
+
+*(Your saved history in `/oem/printer_data/config/persistent/toolhead_wear.json` is preserved automatically.)*
