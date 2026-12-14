@@ -99,3 +99,8 @@ sh /oem/printer_data/mods/snapmaker-u1-toolhead-wear/uninstall.sh
 
 - Converts 1.75 mm extrusion deltas (`mm`) to grams using per-material density (`PLA`: 1.24, `PETG`: 1.27, `ABS`: 1.05, `ASA`: 1.07, `TPU`: 1.21, `PA`: 1.14, `PC`: 1.20 g/cm3; fallback 1.24 g/cm3).
 - Reads active per-slot material from `print_task_config.filament_type` (`extruder`–`extruder3`) during printing and records `grams_by_material` and `last_material` per extrusion segment without retroactively altering past totals.
+
+
+## Persistence & Firmware Upgrades
+
+On Snapmaker U1 firmware, runtime changes under `/etc` and `/usr/local` are reset on reboot unless `/oem/.debug` exists, and firmware upgrades wipe standalone installs (unless baked into an Extended Firmware overlay). Your usage history in `/oem/printer_data/config/persistent/toolhead_wear.json` is preserved across reboots and upgrades.

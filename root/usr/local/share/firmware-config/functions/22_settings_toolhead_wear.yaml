@@ -1,9 +1,8 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-PackageHomePage: https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware
-# SPDX-FileCopyrightText: Copyright (c) 2026 @paxx12
+# Toolhead Usage Monitor settings for Snapmaker U1 Extended Firmware
 
 settings:
   toolhead_wear:
+    label: Toolhead Usage Monitor
     items:
       toolhead_wear_enabled:
         label: Enable Toolhead Wear
@@ -30,11 +29,11 @@ settings:
               - bash
               - -xc
               - |
-                rm -f /oem/printer_data/config/extended/toolhead_wear_balance.enabled /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled &&
+                rm -f /oem/printer_data/config/extended/toolhead_wear_balance.enabled /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled /oem/printer_data/config/extended/toolhead_wear_card.enabled &&
                 /etc/init.d/S99toolhead-wear stop;
                 rm -f /etc/nginx/fluidd.d/toolhead-wear-sidebar.conf &&
-                if [ -f /home/lava/mainsail/index.html ]; then
-                  sed -i 's|<script defer src="/toolhead-wear-sidebar.js"></script>||g' /home/lava/mainsail/index.html
-                fi &&
+                for idx in /home/lava/mainsail/index.html /home/lava/fluidd/index.html; do
+                  [ -f "$idx" ] && sed -i 's|<script defer src="/toolhead-wear-sidebar.js"></script>||g' "$idx"
+                done &&
                 /etc/init.d/S50nginx reload
         default: disabled
