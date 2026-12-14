@@ -42,7 +42,8 @@ rm -f /etc/init.d/S99toolhead-wear \
       /oem/printer_data/config/extended/toolhead_wear_sidebar.enabled \
       /oem/printer_data/config/extended/toolhead_wear_card.enabled
 
-rm -rf /usr/local/toolhead-wear
+rm -rf /usr/local/toolhead-wear /home/lava/.local/share/toolhead-wear
+rm -f /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
 
 if [ -x /etc/init.d/S99firmware-config ]; then
     /etc/init.d/S99firmware-config restart || true
@@ -54,4 +55,3 @@ nginx -t && /etc/init.d/S50nginx reload || true
 
 echo "Uninstalled (kept /oem/printer_data/config/persistent/toolhead_wear.json)."
 
-rm -f /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
