@@ -1,6 +1,11 @@
 #!/bin/sh
 set -e
 
+if command -v curl >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:7125/printer/objects/query?print_stats" 2>/dev/null | grep -q '"state": *"printing"'; then
+    echo "Error: A print is currently in progress. Please wait until it finishes." >&2
+    exit 1
+fi
+
 echo "Uninstalling Snapmaker U1 Toolhead Wear Tracker..."
 
 if [ -x /etc/init.d/S99toolhead-wear ]; then
@@ -48,3 +53,5 @@ for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
 nginx -t && /etc/init.d/S50nginx reload || true
 
 echo "Uninstalled (kept /oem/printer_data/config/persistent/toolhead_wear.json)."
+
+rm -f /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg

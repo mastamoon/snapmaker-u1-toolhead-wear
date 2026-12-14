@@ -1,5 +1,9 @@
 #!/bin/sh
 set -e
+if command -v curl >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:7125/printer/objects/query?print_stats" 2>/dev/null | grep -q '"state": *"printing"'; then
+    echo "Error: A print is currently in progress. Please wait until it finishes." >&2
+    exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_SRC="$SCRIPT_DIR/root"
@@ -49,8 +53,6 @@ chmod 644 /etc/nginx/fluidd.d/toolhead-wear.conf \
 
 if id lava >/dev/null 2>&1; then
     chown -R lava:lava /usr/local/toolhead-wear
-    chgrp lava /usr/local
-    chmod 775 /usr/local
 fi
 
 if [ -d /usr/local/share/firmware-config/functions ]; then
@@ -92,7 +94,19 @@ for p in ("/home/lava/mainsail/index.html", "/home/lava/fluidd/index.html"):
 '
 fi
 
-if [ -f /oem/printer_data/config/moonraker.conf ]; then
+if [ -f /oem/printer_data/config/moonraker.conf ] && grep -q 'extended/moonraker/\*\.cfg' /oem/printer_data/config/moonraker.conf; then
+    mkdir -p /oem/printer_data/config/extended/moonraker
+    cat << 'MRMOD' > /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
+[update_manager toolhead_wear]
+type: zip
+channel: stable
+repo: mastamoon/snapmaker-u1-toolhead-wear
+path: /usr/local/toolhead-wear
+is_system_service: False
+MRMOD
+    chmod 644 /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
+    for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
+elif [ -f /oem/printer_data/config/moonraker.conf ]; then
     grep -q '^\[update_manager\]' /oem/printer_data/config/moonraker.conf || cat << 'MRBASE' >> /oem/printer_data/config/moonraker.conf
 
 [update_manager]
