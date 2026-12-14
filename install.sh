@@ -96,7 +96,8 @@ fi
 
 if [ -f /oem/printer_data/config/moonraker.conf ] && grep -q 'extended/moonraker/\*\.cfg' /oem/printer_data/config/moonraker.conf; then
     mkdir -p /oem/printer_data/config/extended/moonraker
-    cat << 'MRMOD' > /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
+    if ! grep -rq '^\[update_manager toolhead_wear\]' /oem/printer_data/config/extended/moonraker/ 2>/dev/null; then
+        cat << 'MRMOD' > /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
 [update_manager toolhead_wear]
 type: zip
 channel: stable
@@ -104,8 +105,9 @@ repo: mastamoon/snapmaker-u1-toolhead-wear
 path: /usr/local/toolhead-wear
 is_system_service: False
 MRMOD
-    chmod 644 /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
-    for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
+        chmod 644 /oem/printer_data/config/extended/moonraker/toolhead_wear.cfg
+        for s in /etc/init.d/*moonraker*; do [ -x "$s" ] && "$s" restart || true; done
+    fi
 elif [ -f /oem/printer_data/config/moonraker.conf ]; then
     grep -q '^\[update_manager\]' /oem/printer_data/config/moonraker.conf || cat << 'MRBASE' >> /oem/printer_data/config/moonraker.conf
 
